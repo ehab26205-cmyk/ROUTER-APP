@@ -1,0 +1,18 @@
+name: huawei_router_manager
+description: Controller for Huawei EchoLife HG8145V5
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.4.0
+  dio_cookie_manager: ^3.1.1
+  cookie_jar: ^4.0.8
+  qr_flutter: ^4.1.0
+
+flutter:
+  uses-material-design: true
