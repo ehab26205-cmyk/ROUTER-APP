@@ -96,28 +96,81 @@ class HuaweiRouterService {
     }
   }
 
+  // نص تشخيصي بيبين كل مسار رد بإيه (لو الأجهزة طلعت صفر)
+  String lastDebug = '';
+
+  static const _deviceEndpoints = [
+    'html/bbsp/common/GetLanUserDevInfo.asp',
+    'html/bbsp/userdevinfo/userdevinfo.asp',
+    'html/bbsp/common/lanuserinfo.asp',
+    'html/amp/wlaninfo/getassociateddeviceinfo.asp',
+    'html/bbsp/dhcpinfo/dhcpinfo.asp',
+  ];
+
   Future<List<RouterDevice>> getConnectedDevices() async {
-    try {
-      final res = await _dio.post('$baseUrl/html/bbsp/common/GetLanUserDevInfo.asp');
-      final raw = res.data.toString();
-      final ipRe = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
-      final macRe = RegExp(r'^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$');
-      final seen = <String>{};
-      final devices = <RouterDevice>[];
-      for (final m in RegExp(r'new USERDevice\((.*?)\)').allMatches(raw)) {
-        final f = RegExp(r'"([^"]*)"').allMatches(m[1]!).map((x) => _decode(x[1]!).trim()).toList();
-        final mac = f.firstWhere(macRe.hasMatch, orElse: () => '');
-        if (mac.isEmpty || !seen.add(mac.toLowerCase())) continue;
-        if (f.any((x) => x.toLowerCase() == 'offline')) continue;
-        final ip = f.firstWhere(ipRe.hasMatch, orElse: () => '-');
-        final isWifi = f.any((x) => x.toUpperCase().contains('SSID') || x.toUpperCase() == 'WIFI');
-        final name = (f.length > 9 && f[9].isNotEmpty && f[9] != '--') ? f[9] : 'جهاز غير معروف';
-        devices.add(RouterDevice(ip: ip, mac: mac, name: name, isWifi: isWifi));
+    final log = StringBuffer();
+    for (final ep in _deviceEndpoints) {
+      for (final method in ['POST', 'GET']) {
+        try {
+          final res = await _dio.request('$baseUrl/$ep', options: Options(method: method));
+          final raw = res.data.toString();
+          final list = _parseDevices(raw);
+          log.writeln('■ $method /$ep → ${res.statusCode} | ${raw.length} chars | ${list.length} devices');
+          final preview = _decode(raw).replaceAll(RegExp(r'\s+'), ' ').trim();
+          log.writeln(preview.length > 500 ? '${preview.substring(0, 500)}…' : preview);
+          log.writeln();
+          if (list.isNotEmpty) {
+            lastDebug = log.toString();
+            return list;
+          }
+        } catch (e) {
+          log.writeln('■ $method /$ep → error: $e\n');
+        }
       }
-      return devices;
-    } catch (_) {
-      return [];
     }
+    lastDebug = log.toString();
+    return [];
+  }
+
+  List<RouterDevice> _parseDevices(String raw) {
+    final ipRe = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+    final macRe = RegExp(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$');
+    const junk = {
+      'online', 'offline', 'wifi', 'eth', 'lan', 'wlan', 'dhcp', 'static', 'ipv4', 'ipv6',
+      '--', 'unknown', 'pc', 'phone', 'stb', 'camera', 'other', 'true', 'false', 'active', 'inactive'
+    };
+    bool isName(String x) =>
+        x.length >= 2 &&
+        x.length <= 40 &&
+        !ipRe.hasMatch(x) &&
+        !macRe.hasMatch(x) &&
+        !RegExp(r'^[\d\s:./-]+$').hasMatch(x) &&
+        !junk.contains(x.toLowerCase()) &&
+        !x.contains('InternetGatewayDevice') &&
+        !x.toUpperCase().contains('SSID') &&
+        !x.toUpperCase().startsWith('LAN');
+
+    final quoted = RegExp("\"([^\"]*)\"|'([^']*)'");
+    final seen = <String>{};
+    final devices = <RouterDevice>[];
+    for (final m in RegExp(r'new\s+\w+\s*\((.*?)\)', dotAll: true).allMatches(raw)) {
+      final f = quoted
+          .allMatches(m[1]!)
+          .map((x) => _decode(x[1] ?? x[2] ?? '').trim())
+          .toList();
+      final mac = f.firstWhere(macRe.hasMatch, orElse: () => '').replaceAll('-', ':');
+      if (mac.isEmpty || !seen.add(mac.toLowerCase())) continue;
+      if (f.any((x) => x.toLowerCase() == 'offline')) continue;
+      final ip = f.firstWhere(ipRe.hasMatch, orElse: () => '-');
+      final isWifi = f.any((x) {
+        final u = x.toUpperCase();
+        return u.contains('SSID') || u == 'WIFI' || u == 'WLAN';
+      });
+      String name = (f.length > 9 && isName(f[9])) ? f[9] : f.firstWhere(isName, orElse: () => '');
+      if (name.isEmpty) name = 'جهاز غير معروف';
+      devices.add(RouterDevice(ip: ip, mac: mac.toUpperCase(), name: name, isWifi: isWifi));
+    }
+    return devices;
   }
 
   Future<bool> blockDevice(String mac) => _set(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'services/huawei_api.dart';
 
@@ -324,9 +325,17 @@ class _DashboardState extends State<Dashboard> {
     return RefreshIndicator(
       onRefresh: _refresh,
       child: _devices.isEmpty
-          ? ListView(children: const [
-              SizedBox(height: 200),
-              Center(child: Text('لا توجد أجهزة ظاهرة. اسحب لأسفل للتحديث')),
+          ? ListView(children: [
+              const SizedBox(height: 200),
+              const Center(child: Text('لا توجد أجهزة ظاهرة. اسحب لأسفل للتحديث')),
+              const SizedBox(height: 16),
+              Center(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.bug_report_outlined),
+                  label: const Text('عرض رد الراوتر'),
+                  onPressed: _showDebug,
+                ),
+              ),
             ])
           : ListView.builder(
               padding: const EdgeInsets.all(16),
@@ -367,6 +376,34 @@ class _DashboardState extends State<Dashboard> {
                 );
               },
             ),
+    );
+  }
+
+  void _showDebug() {
+    final text = api.lastDebug.isEmpty ? 'لا يوجد رد بعد. اسحب لأسفل للتحديث أولًا.' : api.lastDebug;
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('رد الراوتر'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(text,
+                textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              Navigator.pop(c);
+              toast(context, 'تم النسخ');
+            },
+            child: const Text('نسخ'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('إغلاق')),
+        ],
+      ),
     );
   }
 
