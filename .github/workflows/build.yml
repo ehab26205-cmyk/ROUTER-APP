@@ -21,6 +21,8 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application android:usesCleartextTraffic="true"|' $M
+           - name: Fingerprint support
+        run: find android -name MainActivity.kt -exec sed -i 's/FlutterActivity/FlutterFragmentActivity/g' {} +
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
